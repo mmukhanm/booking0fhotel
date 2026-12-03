@@ -5,7 +5,8 @@ locals {
   service_accounts = {
     k8s-cluster = ["k8s.clusters.agent", "vpc.publicAdmin", "load-balancer.admin", "certificate-manager.certificates.downloader"]
     k8s-nodes   = ["container-registry.images.puller", "logging.writer", "monitoring.editor"]
-    functions   = ["ai.translate.user", "storage.uploader", "logging.writer", "lockbox.payloadViewer"]
+    functions   = ["ai.translate.user", "storage.uploader", "storage.viewer", "kms.keys.encrypterDecrypter", "logging.writer", "lockbox.payloadViewer", "serverless.functions.invoker"]
+    storage     = ["storage.admin", "kms.keys.encrypterDecrypter"]
     ci-cd       = ["container-registry.images.pusher", "k8s.cluster-api.editor"]
     alb         = ["alb.editor", "vpc.publicAdmin", "certificate-manager.certificates.downloader", "compute.viewer"]
   }
