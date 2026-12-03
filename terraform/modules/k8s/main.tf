@@ -6,15 +6,15 @@ resource "yandex_kms_symmetric_key" "k8s" {
 }
 
 resource "yandex_kubernetes_cluster" "this" {
-  name                     = "hotel-${var.env}-k8s"
-  folder_id                = var.folder_id
-  network_id               = var.network_id
-  service_account_id       = var.sa_cluster_id
-  node_service_account_id  = var.sa_nodes_id
-  cluster_ipv4_range       = var.pod_cidr
-  service_ipv4_range       = var.service_cidr
-  release_channel          = "STABLE"
-  network_policy_provider  = "CALICO"
+  name                    = "hotel-${var.env}-k8s"
+  folder_id               = var.folder_id
+  network_id              = var.network_id
+  service_account_id      = var.sa_cluster_id
+  node_service_account_id = var.sa_nodes_id
+  cluster_ipv4_range      = var.pod_cidr
+  service_ipv4_range      = var.service_cidr
+  release_channel         = "STABLE"
+  network_policy_provider = "CALICO"
 
   master {
     version            = var.k8s_version
