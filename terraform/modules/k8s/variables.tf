@@ -82,3 +82,9 @@ variable "service_cidr" {
   type    = string
   default = "10.112.0.0/16"
 }
+
+variable "nodes_multi_zone" {
+  description = "true — фиксированная группа узлов в 3 зонах (prod), false — автомасштабирование в одной зоне (dev)"
+  type        = bool
+  default     = false
+}

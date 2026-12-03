@@ -66,6 +66,13 @@ resource "yandex_kubernetes_cluster" "this" {
   }
 }
 
+locals {
+  # Автомасштабируемая группа в YC может жить только в одной зоне,
+  # поэтому prod использует фиксированную группу на 3 зоны (HA),
+  # а dev — автомасштабирование в одной зоне.
+  node_zones = var.nodes_multi_zone ? var.private_subnets : { (keys(var.private_subnets)[0]) = values(var.private_subnets)[0] }
+}
+
 # Группа узлов в приватных подсетях БЕЗ публичных IP (выход через NAT)
 resource "yandex_kubernetes_node_group" "this" {
   cluster_id = yandex_kubernetes_cluster.this.id
@@ -91,7 +98,7 @@ resource "yandex_kubernetes_node_group" "this" {
     }
 
     network_interface {
-      subnet_ids         = values(var.private_subnets)
+      subnet_ids         = values(local.node_zones)
       nat                = false
       security_group_ids = [var.sg_nodes_id]
     }
@@ -102,16 +109,25 @@ resource "yandex_kubernetes_node_group" "this" {
   }
 
   scale_policy {
-    auto_scale {
-      min     = var.node_min
-      max     = var.node_max
-      initial = var.node_min
+    dynamic "auto_scale" {
+      for_each = var.nodes_multi_zone ? [] : [1]
+      content {
+        min     = var.node_min
+        max     = var.node_max
+        initial = var.node_min
+      }
+    }
+    dynamic "fixed_scale" {
+      for_each = var.nodes_multi_zone ? [1] : []
+      content {
+        size = var.node_min
+      }
     }
   }
 
   allocation_policy {
     dynamic "location" {
-      for_each = var.private_subnets
+      for_each = local.node_zones
       content {
         zone = location.key
       }
