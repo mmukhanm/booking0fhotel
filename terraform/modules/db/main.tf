@@ -25,7 +25,9 @@ resource "yandex_mdb_postgresql_cluster" "this" {
     backup_retain_period_days = var.backup_retain_days
 
     performance_diagnostics {
-      enabled = true
+      enabled                      = true
+      sessions_sampling_interval   = 60
+      statements_sampling_interval = 600
     }
 
     access {

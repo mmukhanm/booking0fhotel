@@ -11,7 +11,6 @@ resource "yandex_storage_bucket" "raw_uploads" {
   folder_id  = var.folder_id
   access_key = yandex_iam_service_account_static_access_key.tf.access_key
   secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
-  acl        = "private"
 
   anonymous_access_flags {
     read        = false
@@ -57,7 +56,6 @@ resource "yandex_storage_bucket" "processed_data" {
   folder_id  = var.folder_id
   access_key = yandex_iam_service_account_static_access_key.tf.access_key
   secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
-  acl        = "private"
 
   anonymous_access_flags {
     read        = false
@@ -87,4 +85,20 @@ resource "yandex_kms_symmetric_key" "storage" {
   folder_id         = var.folder_id
   default_algorithm = "AES_256"
   rotation_period   = "8760h"
+}
+
+# ACL бакетов: только владелец (private). Анонимный доступ запрещен,
+# пользователи получают файлы только по Presigned URL.
+resource "yandex_storage_bucket_grant" "raw_uploads" {
+  bucket     = yandex_storage_bucket.raw_uploads.bucket
+  access_key = yandex_iam_service_account_static_access_key.tf.access_key
+  secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
+  acl        = "private"
+}
+
+resource "yandex_storage_bucket_grant" "processed_data" {
+  bucket     = yandex_storage_bucket.processed_data.bucket
+  access_key = yandex_iam_service_account_static_access_key.tf.access_key
+  secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
+  acl        = "private"
 }
