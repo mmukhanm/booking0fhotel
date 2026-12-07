@@ -1,60 +1,65 @@
-# Архитектура и сетевая политика
+# Архитектура и сетевая политика (Google Cloud)
 
 ```
-                        Internet
-                           │ 443 (TLS, Certificate Manager)
-                  ┌────────▼────────┐
-                  │  Application LB │  sg-alb: in 80/443 only
-                  └────────┬────────┘
- VPC hotel-<env>-vpc       │ NodePort 30000-32767
- ┌─────────────────────────┼──────────────────────────────────────┐
- │ public-subnet a/b/d     │      (только ALB и NAT)              │
- │                         │                                      │
- │ private-subnet a/b/d    ▼                                      │
- │  ┌──────────────── Managed Kubernetes (sg-k8s-nodes) ───────┐  │
- │  │ auth-service   booking-service   review-service  (HPA)   │  │
- │  └───────────────────────────┬──────────────────────────────┘  │
- │                              │ 6432 (только из K8s/Functions)  │
- │  ┌───────────────────────────▼──────────┐   ┌───────────────┐  │
- │  │ PostgreSQL Master (a) ⇄ Replica (b)  │◄──│Cloud Function │  │
- │  └──────────────────────────────────────┘   │ translate     │  │
- │          узлы без публичных IP ──► NAT Gateway ─► Internet     │
- └────────────────────────────────────────────────────────────────┘
-   Object Storage: raw-uploads, processed-data (private, presigned URLs)
-   Translate API ◄── Cloud Function (cron)
+                         Internet
+                            │ 443 (TLS: Certificate Manager)
+                 ┌──────────▼───────────┐
+                 │ External App. LB     │  (GKE Gateway, статический IP)
+                 └──────────┬───────────┘
+ VPC hotel-<env>-vpc        │ 8080, только с диапазонов балансировщика Google
+ ┌──────────────────────────┼─────────────────────────────────────────┐
+ │ public-subnet 10.10.0.0/24   (зарезервирована под публичные ресурсы)│
+ │                          │                                         │
+ │ private-subnet 10.20.0.0/22                                        │
+ │  ┌────────────────────── GKE, узлы без публичных IP ────────────┐  │
+ │  │ auth-service    booking-service    review-service   (HPA)   │  │
+ │  └───────────────┬──────────────────────────────────────────────┘  │
+ │                  │ 5432 (только узлы GKE и VPC-коннектор)          │
+ │  Cloud SQL PostgreSQL: primary ⇄ standby (разные зоны), private IP │
+ │                  ▲                                                 │
+ │       VPC connector ◄── Cloud Function ◄── Cloud Scheduler (cron)  │
+ │                                 │                                  │
+ │       Cloud NAT ──► Internet    └──► Cloud Translation API         │
+ └────────────────────────────────────────────────────────────────────┘
+   Cloud Storage: raw-uploads, processed-data (приватные, Signed URL)
 ```
 
 ## Подсети
 
-| Подсеть | Зона | CIDR | Назначение |
-|---------|------|------|------------|
-| public-a / b / d | ru-central1-a/b/d | 10.10-12.0.0/24 | ALB |
-| private-a / b / d | ru-central1-a/b/d | 10.20-22.0.0/24 | K8s узлы, PostgreSQL, Cloud Functions; выход через NAT |
-| pods / services | — | 10.96.0.0/16, 10.112.0.0/16 | внутренние сети K8s |
+| Подсеть | CIDR | Назначение |
+|---------|------|------------|
+| public-subnet | 10.10.0.0/24 | публичные ресурсы |
+| private-subnet | 10.20.0.0/22 | узлы GKE; выход через Cloud NAT |
+| pods / services | 10.96.0.0/16, 10.112.0.0/20 | внутренние сети K8s |
+| VPC connector | 10.30.0.0/28 | доступ Cloud Function в VPC |
+| Cloud SQL | 10.50.0.0/20 | Private Service Access |
 
-## Security Groups (обоснование)
+Подсети в Google Cloud региональные и охватывают все зоны региона, поэтому распределение
+по зонам доступности задается на уровне узлов GKE (`node_zones`) и Cloud SQL (`REGIONAL`).
 
-| SG | Входящий трафик | Почему |
-|----|-----------------|--------|
-| sg-alb | 80/443 из интернета | единственная публичная точка входа |
-| sg-k8s-master | 443/6443 (kubectl, CI/CD), весь трафик от узлов | управление кластером |
-| sg-k8s-nodes | NodePort только от sg-alb, от мастера, между узлами, health-check YC | узлы недоступны из интернета напрямую |
-| sg-db | 6432 только от sg-k8s-nodes и приватных подсетей | БД изолирована, доступна только приложениям |
+## Firewall (аналог Security Groups)
+
+| Правило | Что разрешает | Почему |
+|---------|----------------|--------|
+| deny-all-ingress | запрет всего входящего (низкий приоритет) | по умолчанию закрыто |
+| allow-lb-health | 8080 к узлам только с 130.211.0.0/22 и 35.191.0.0/16 | только балансировщик |
+| allow-internal | трафик узлов и подов между собой | работа кластера |
+| allow-db / deny-db | 5432 к БД только от узлов GKE и коннектора | изоляция БД |
+
+Снаружи доступен только балансировщик на 443.
 
 ## Сервисные аккаунты (Least Privilege)
 
-| SA | Роли | Кто использует |
-|----|------|----------------|
-| sa-terraform (bootstrap) | admin на каталог | terraform apply |
-| sa-k8s-cluster | k8s.clusters.agent, vpc.publicAdmin, load-balancer.admin | мастер K8s |
-| sa-k8s-nodes | container-registry.images.puller, logging.writer, monitoring.editor | узлы K8s |
-| sa-functions | ai.translate.user, storage.uploader/viewer, kms, logging.writer, lockbox.payloadViewer | Cloud Functions |
-| sa-ci-cd | container-registry.images.pusher, k8s.cluster-api.editor | GitHub Actions |
-| sa-alb | alb.editor, vpc.publicAdmin, certificate downloader | ALB Ingress Controller |
-| sa-storage | storage.admin, kms | Terraform (бакеты) |
+| SA | Права | Кто использует |
+|----|-------|----------------|
+| sa-terraform (bootstrap) | администрирование проекта | terraform apply |
+| sa-gke-nodes | логи, метрики, чтение Artifact Registry | узлы GKE |
+| sa-booking | objectUser только на raw-uploads, подпись Signed URL | под booking-service |
+| sa-functions | Cloud Translation, секрет пароля БД, запись в processed-data | Cloud Function |
+| sa-scheduler | вызов только функции перевода | Cloud Scheduler |
+| sa-ci-cd | запись образов, деплой в GKE, чтение двух секретов | GitHub Actions (без ключей) |
 
 ## Отказоустойчивость
-- PostgreSQL: 2 хоста в разных зонах, автоматический failover; приложения подключаются к
-  `c-<cluster_id>.rw.mdb.yandexcloud.net`, который всегда указывает на текущий мастер.
-- K8s: prod — региональный мастер (3 зоны) и узлы в 3 зонах; удаленный под пересоздается Deployment'ом.
-- Бэкапы БД — ежедневно, хранение 7 (dev) / 14 (prod) дней.
+- Cloud SQL `REGIONAL`: standby в другой зоне, автоматический failover, IP не меняется.
+- prod: региональный control plane и узлы в 3 зонах; удаленный под пересоздается Deployment'ом.
+- Ежедневные бэкапы и point-in-time recovery.
