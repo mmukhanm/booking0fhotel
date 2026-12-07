@@ -1,12 +1,8 @@
-variable "folder_id" {
+variable "project_id" {
   type = string
 }
 
 variable "env" {
-  type = string
-}
-
-variable "network_id" {
   type = string
 }
 
@@ -16,6 +12,6 @@ variable "domain" {
 }
 
 variable "dns_zone" {
-  description = "Публичная DNS-зона (с точкой в конце), например hotel-booking.example."
+  description = "DNS-зона с точкой в конце, например hotel-booking.example."
   type        = string
 }

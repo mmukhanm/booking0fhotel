@@ -1,46 +1,61 @@
-# Точка входа: Application Load Balancer (создается ALB Ingress Controller в K8s)
+# Точка входа: внешний Application Load Balancer (создается GKE Gateway)
 # использует этот статический IP и TLS-сертификат из Certificate Manager.
 
-resource "yandex_vpc_address" "ingress" {
-  name      = "hotel-${var.env}-ingress-ip"
-  folder_id = var.folder_id
-
-  external_ipv4_address {
-    zone_id = "ru-central1-a"
-  }
+resource "google_compute_global_address" "ingress" {
+  project = var.project_id
+  name    = "hotel-${var.env}-ingress-ip"
 }
 
-resource "yandex_dns_zone" "public" {
-  name      = "hotel-${var.env}-zone"
-  folder_id = var.folder_id
-  zone      = var.dns_zone
-  public    = true
+resource "google_dns_managed_zone" "public" {
+  project  = var.project_id
+  name     = "hotel-${var.env}-zone"
+  dns_name = var.dns_zone
 }
 
-resource "yandex_dns_recordset" "api" {
-  zone_id = yandex_dns_zone.public.id
-  name    = "${var.domain}."
-  type    = "A"
-  ttl     = 300
-  data    = [yandex_vpc_address.ingress.external_ipv4_address[0].address]
+resource "google_dns_record_set" "api" {
+  project      = var.project_id
+  managed_zone = google_dns_managed_zone.public.name
+  name         = "${var.domain}."
+  type         = "A"
+  ttl          = 300
+  rrdatas      = [google_compute_global_address.ingress.address]
 }
 
-# Сертификат Let's Encrypt, выпускаемый и продлеваемый Certificate Manager
-resource "yandex_cm_certificate" "api" {
-  name      = "hotel-${var.env}-tls"
-  folder_id = var.folder_id
-  domains   = [var.domain]
+resource "google_certificate_manager_dns_authorization" "api" {
+  project = var.project_id
+  name    = "hotel-${var.env}-dns-auth"
+  domain  = var.domain
+}
+
+resource "google_dns_record_set" "cert_validation" {
+  project      = var.project_id
+  managed_zone = google_dns_managed_zone.public.name
+  name         = google_certificate_manager_dns_authorization.api.dns_resource_record[0].name
+  type         = google_certificate_manager_dns_authorization.api.dns_resource_record[0].type
+  ttl          = 300
+  rrdatas      = [google_certificate_manager_dns_authorization.api.dns_resource_record[0].data]
+}
+
+# Сертификат выпускается и продлевается Certificate Manager автоматически
+resource "google_certificate_manager_certificate" "api" {
+  project = var.project_id
+  name    = "hotel-${var.env}-tls"
 
   managed {
-    challenge_type  = "DNS_CNAME"
-    challenge_count = 1
+    domains            = [var.domain]
+    dns_authorizations = [google_certificate_manager_dns_authorization.api.id]
   }
 }
 
-resource "yandex_dns_recordset" "acme" {
-  zone_id = yandex_dns_zone.public.id
-  name    = yandex_cm_certificate.api.challenges[0].dns_name
-  type    = yandex_cm_certificate.api.challenges[0].dns_type
-  data    = [yandex_cm_certificate.api.challenges[0].dns_value]
-  ttl     = 60
+resource "google_certificate_manager_certificate_map" "this" {
+  project = var.project_id
+  name    = "hotel-${var.env}-certmap"
+}
+
+resource "google_certificate_manager_certificate_map_entry" "api" {
+  project      = var.project_id
+  name         = "hotel-${var.env}-api"
+  map          = google_certificate_manager_certificate_map.this.name
+  certificates = [google_certificate_manager_certificate.api.id]
+  hostname     = var.domain
 }
