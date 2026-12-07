@@ -1,146 +1,96 @@
-resource "yandex_kms_symmetric_key" "k8s" {
-  name              = "hotel-${var.env}-k8s-kms"
-  folder_id         = var.folder_id
-  default_algorithm = "AES_256"
-  rotation_period   = "8760h"
-}
+resource "google_container_cluster" "this" {
+  project             = var.project_id
+  name                = "hotel-${var.env}-gke"
+  location            = var.regional ? var.region : var.node_zones[0]
+  network             = var.network_id
+  subnetwork          = var.private_subnet_id
+  deletion_protection = var.env == "prod"
 
-resource "yandex_kubernetes_cluster" "this" {
-  name                    = "hotel-${var.env}-k8s"
-  folder_id               = var.folder_id
-  network_id              = var.network_id
-  service_account_id      = var.sa_cluster_id
-  node_service_account_id = var.sa_nodes_id
-  cluster_ipv4_range      = var.pod_cidr
-  service_ipv4_range      = var.service_cidr
-  release_channel         = "STABLE"
-  network_policy_provider = "CALICO"
+  remove_default_node_pool = true
+  initial_node_count       = 1
+  networking_mode          = "VPC_NATIVE"
+  datapath_provider        = "ADVANCED_DATAPATH" # поддержка NetworkPolicy
 
-  master {
-    version            = var.k8s_version
-    public_ip          = true # только API для kubectl/CI; узлы остаются приватными
-    security_group_ids = [var.sg_cluster_id]
-
-    dynamic "zonal" {
-      for_each = var.regional ? [] : [1]
-      content {
-        zone      = keys(var.private_subnets)[0]
-        subnet_id = values(var.private_subnets)[0]
-      }
-    }
-
-    dynamic "regional" {
-      for_each = var.regional ? [1] : []
-      content {
-        region = "ru-central1"
-        dynamic "location" {
-          for_each = var.private_subnets
-          content {
-            zone      = location.key
-            subnet_id = location.value
-          }
-        }
-      }
-    }
-
-    maintenance_policy {
-      auto_upgrade = true
-      maintenance_window {
-        start_time = "02:00"
-        duration   = "3h"
-      }
-    }
-
-    master_logging {
-      enabled                    = true
-      folder_id                  = var.folder_id
-      kube_apiserver_enabled     = true
-      cluster_autoscaler_enabled = true
-      events_enabled             = true
-      audit_enabled              = true
-    }
+  # Временный default pool тоже не должен использовать default service account
+  node_config {
+    service_account = var.node_sa_email
+    disk_size_gb    = 30
   }
 
-  kms_provider {
-    key_id = yandex_kms_symmetric_key.k8s.id
+  ip_allocation_policy {
+    cluster_secondary_range_name  = "pods"
+    services_secondary_range_name = "services"
+  }
+
+  # Узлы без публичных IP; API кластера доступен для kubectl и CI/CD
+  private_cluster_config {
+    enable_private_nodes    = true
+    enable_private_endpoint = false
+    master_ipv4_cidr_block  = var.master_cidr
+  }
+
+  release_channel {
+    channel = "STABLE"
+  }
+
+  workload_identity_config {
+    workload_pool = "${var.project_id}.svc.id.goog"
+  }
+
+  # Gateway API — внешний Application Load Balancer с TLS из Certificate Manager
+  gateway_api_config {
+    channel = "CHANNEL_STANDARD"
+  }
+
+  logging_config {
+    enable_components = ["SYSTEM_COMPONENTS", "WORKLOADS"]
+  }
+
+  monitoring_config {
+    enable_components = ["SYSTEM_COMPONENTS", "HPA", "POD", "DEPLOYMENT"]
+  }
+
+  lifecycle {
+    ignore_changes = [node_config]
   }
 }
 
-locals {
-  # Автомасштабируемая группа в YC может жить только в одной зоне,
-  # поэтому prod использует фиксированную группу на 3 зоны (HA),
-  # а dev — автомасштабирование в одной зоне.
-  node_zones = var.nodes_multi_zone ? var.private_subnets : { (keys(var.private_subnets)[0]) = values(var.private_subnets)[0] }
-}
+resource "google_container_node_pool" "this" {
+  project        = var.project_id
+  name           = "hotel-${var.env}-nodes"
+  cluster        = google_container_cluster.this.id
+  node_locations = var.node_zones
 
-# Группа узлов в приватных подсетях БЕЗ публичных IP (выход через NAT)
-resource "yandex_kubernetes_node_group" "this" {
-  cluster_id = yandex_kubernetes_cluster.this.id
-  name       = "hotel-${var.env}-nodes"
-  version    = var.k8s_version
+  initial_node_count = var.node_min
 
-  instance_template {
-    platform_id = "standard-v3"
-
-    resources {
-      cores         = var.node_cores
-      memory        = var.node_memory
-      core_fraction = var.node_core_fraction
-    }
-
-    boot_disk {
-      type = "network-ssd"
-      size = 64
-    }
-
-    scheduling_policy {
-      preemptible = var.preemptible
-    }
-
-    network_interface {
-      subnet_ids         = values(local.node_zones)
-      nat                = false
-      security_group_ids = [var.sg_nodes_id]
-    }
-
-    container_runtime {
-      type = "containerd"
-    }
+  autoscaling {
+    min_node_count = var.node_min
+    max_node_count = var.node_max
   }
 
-  scale_policy {
-    dynamic "auto_scale" {
-      for_each = var.nodes_multi_zone ? [] : [1]
-      content {
-        min     = var.node_min
-        max     = var.node_max
-        initial = var.node_min
-      }
-    }
-    dynamic "fixed_scale" {
-      for_each = var.nodes_multi_zone ? [1] : []
-      content {
-        size = var.node_min
-      }
-    }
-  }
-
-  allocation_policy {
-    dynamic "location" {
-      for_each = local.node_zones
-      content {
-        zone = location.key
-      }
-    }
-  }
-
-  maintenance_policy {
-    auto_upgrade = true
+  management {
     auto_repair  = true
+    auto_upgrade = true
+  }
+
+  node_config {
+    machine_type    = var.machine_type
+    spot            = var.spot
+    disk_size_gb    = 30
+    disk_type       = "pd-balanced"
+    service_account = var.node_sa_email
+    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
+    tags            = [var.node_tag]
+
+    workload_metadata_config {
+      mode = "GKE_METADATA"
+    }
   }
 }
 
-resource "yandex_container_registry" "this" {
-  name      = "hotel-${var.env}-registry"
-  folder_id = var.folder_id
+resource "google_artifact_registry_repository" "this" {
+  project       = var.project_id
+  location      = var.region
+  repository_id = "hotel-${var.env}"
+  format        = "DOCKER"
 }

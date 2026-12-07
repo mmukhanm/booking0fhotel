@@ -1,11 +1,11 @@
-output "cluster_id" {
-  value = yandex_kubernetes_cluster.this.id
+output "cluster_name" {
+  value = google_container_cluster.this.name
 }
 
-output "cluster_endpoint" {
-  value = yandex_kubernetes_cluster.this.master[0].external_v4_endpoint
+output "cluster_location" {
+  value = google_container_cluster.this.location
 }
 
-output "registry_id" {
-  value = yandex_container_registry.this.id
+output "registry_url" {
+  value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.this.repository_id}"
 }
