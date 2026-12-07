@@ -22,3 +22,7 @@ output "vpc_connector_id" {
 output "db_peering_id" {
   value = google_service_networking_connection.db.id
 }
+
+output "node_tag" {
+  value = local.node_tag
+}
