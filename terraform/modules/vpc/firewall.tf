@@ -4,9 +4,9 @@
 #  - порт БД 5432 доступен только узлам GKE и коннектору Cloud Function.
 
 locals {
-  node_tag     = "hotel-${var.env}-gke-node"
-  google_lb    = ["130.211.0.0/22", "35.191.0.0/16"]
-  db_cidr      = "${var.db_peering_address}/20"
+  node_tag  = "hotel-${var.env}-gke-node"
+  google_lb = ["130.211.0.0/22", "35.191.0.0/16"]
+  db_cidr   = "${var.db_peering_address}/20"
 }
 
 resource "google_compute_firewall" "deny_all_ingress" {

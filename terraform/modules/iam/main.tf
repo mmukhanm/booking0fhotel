@@ -11,9 +11,9 @@ locals {
       "roles/stackdriver.resourceMetadata.writer",
       "roles/artifactregistry.reader",
     ]
-    booking   = []                           # приложение booking-service (Workload Identity)
+    booking   = []                            # приложение booking-service (Workload Identity)
     functions = ["roles/cloudtranslate.user"] # Cloud Function
-    scheduler = []                           # Cloud Scheduler вызывает функцию
+    scheduler = []                            # Cloud Scheduler вызывает функцию
     ci-cd     = ["roles/artifactregistry.writer", "roles/container.developer"]
   }
 
