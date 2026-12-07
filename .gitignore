@@ -9,6 +9,7 @@ crash.log
 .terraform.lock.hcl
 # Secrets
 key.json
+gha-creds-*.json
 *.pem
 .env
 # Python
