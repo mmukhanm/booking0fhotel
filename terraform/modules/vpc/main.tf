@@ -1,42 +1,82 @@
-resource "yandex_vpc_network" "this" {
-  name      = "hotel-${var.env}-vpc"
-  folder_id = var.folder_id
+resource "google_compute_network" "this" {
+  project                 = var.project_id
+  name                    = "hotel-${var.env}-vpc"
+  auto_create_subnetworks = false
 }
 
-# ---------- NAT Gateway: выход в интернет для приватных подсетей ----------
-resource "yandex_vpc_gateway" "nat" {
-  name      = "hotel-${var.env}-nat"
-  folder_id = var.folder_id
-  shared_egress_gateway {}
+# Подсети в GCP региональные: каждая охватывает все зоны региона.
+resource "google_compute_subnetwork" "public" {
+  project       = var.project_id
+  name          = "hotel-${var.env}-public-subnet"
+  region        = var.region
+  network       = google_compute_network.this.id
+  ip_cidr_range = var.public_cidr
 }
 
-resource "yandex_vpc_route_table" "private" {
-  name       = "hotel-${var.env}-private-rt"
-  folder_id  = var.folder_id
-  network_id = yandex_vpc_network.this.id
+resource "google_compute_subnetwork" "private" {
+  project                  = var.project_id
+  name                     = "hotel-${var.env}-private-subnet"
+  region                   = var.region
+  network                  = google_compute_network.this.id
+  ip_cidr_range            = var.private_cidr
+  private_ip_google_access = true
 
-  static_route {
-    destination_prefix = "0.0.0.0/0"
-    gateway_id         = yandex_vpc_gateway.nat.id
+  secondary_ip_range {
+    range_name    = "pods"
+    ip_cidr_range = var.pods_cidr
+  }
+  secondary_ip_range {
+    range_name    = "services"
+    ip_cidr_range = var.services_cidr
   }
 }
 
-# ---------- Подсети ----------
-resource "yandex_vpc_subnet" "public" {
-  count          = length(var.zones)
-  name           = "hotel-${var.env}-public-${substr(var.zones[count.index], -1, 1)}"
-  folder_id      = var.folder_id
-  zone           = var.zones[count.index]
-  network_id     = yandex_vpc_network.this.id
-  v4_cidr_blocks = [var.public_cidrs[count.index]]
+# ---------- Cloud NAT: выход в интернет для узлов без публичных IP ----------
+resource "google_compute_router" "this" {
+  project = var.project_id
+  name    = "hotel-${var.env}-router"
+  region  = var.region
+  network = google_compute_network.this.id
 }
 
-resource "yandex_vpc_subnet" "private" {
-  count          = length(var.zones)
-  name           = "hotel-${var.env}-private-${substr(var.zones[count.index], -1, 1)}"
-  folder_id      = var.folder_id
-  zone           = var.zones[count.index]
-  network_id     = yandex_vpc_network.this.id
-  v4_cidr_blocks = [var.private_cidrs[count.index]]
-  route_table_id = yandex_vpc_route_table.private.id
+resource "google_compute_router_nat" "this" {
+  project                            = var.project_id
+  name                               = "hotel-${var.env}-nat"
+  router                             = google_compute_router.this.name
+  region                             = var.region
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
+
+  subnetwork {
+    name                    = google_compute_subnetwork.private.id
+    source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
+  }
+}
+
+# ---------- Приватный доступ к Cloud SQL (Private Service Access) ----------
+resource "google_compute_global_address" "db_range" {
+  project       = var.project_id
+  name          = "hotel-${var.env}-db-range"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  address       = var.db_peering_address
+  prefix_length = 20
+  network       = google_compute_network.this.id
+}
+
+resource "google_service_networking_connection" "db" {
+  network                 = google_compute_network.this.id
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.db_range.name]
+}
+
+# ---------- Доступ Cloud Function внутрь VPC ----------
+resource "google_vpc_access_connector" "this" {
+  project       = var.project_id
+  name          = "hotel-${var.env}-conn"
+  region        = var.region
+  network       = google_compute_network.this.name
+  ip_cidr_range = var.connector_cidr
+  min_instances = 2
+  max_instances = 3
 }

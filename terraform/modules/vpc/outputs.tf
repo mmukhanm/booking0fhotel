@@ -1,36 +1,24 @@
 output "network_id" {
-  value = yandex_vpc_network.this.id
+  value = google_compute_network.this.id
 }
 
-output "public_subnet_ids" {
-  value = yandex_vpc_subnet.public[*].id
+output "network_name" {
+  value = google_compute_network.this.name
 }
 
-output "private_subnet_ids" {
-  value = yandex_vpc_subnet.private[*].id
+output "private_subnet_id" {
+  value = google_compute_subnetwork.private.id
 }
 
-output "private_subnets" {
-  description = "Пары zone => subnet_id для приватных подсетей"
-  value       = { for s in yandex_vpc_subnet.private : s.zone => s.id }
+output "public_subnet_id" {
+  value = google_compute_subnetwork.public.id
 }
 
-output "public_subnets" {
-  value = { for s in yandex_vpc_subnet.public : s.zone => s.id }
+output "vpc_connector_id" {
+  value = google_vpc_access_connector.this.id
 }
 
-output "sg_alb_id" {
-  value = yandex_vpc_security_group.alb.id
-}
-
-output "sg_k8s_cluster_id" {
-  value = yandex_vpc_security_group.k8s_cluster.id
-}
-
-output "sg_k8s_nodes_id" {
-  value = yandex_vpc_security_group.k8s_nodes.id
-}
-
-output "sg_db_id" {
-  value = yandex_vpc_security_group.db.id
+# Cloud SQL можно создавать только после установки peering
+output "db_peering_id" {
+  value = google_service_networking_connection.db.id
 }
