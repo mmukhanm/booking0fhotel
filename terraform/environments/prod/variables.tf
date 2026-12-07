@@ -1,15 +1,10 @@
-variable "cloud_id" {
+variable "project_id" {
   type = string
 }
 
-variable "folder_id" {
-  type = string
-}
-
-variable "sa_key_file" {
-  description = "Путь к авторизованному ключу sa-terraform"
-  type        = string
-  default     = "key.json"
+variable "region" {
+  type    = string
+  default = "europe-west3"
 }
 
 variable "domain" {
@@ -18,4 +13,15 @@ variable "domain" {
 
 variable "dns_zone" {
   type = string
+}
+
+variable "github_repository" {
+  type    = string
+  default = "mmukhanm/booking0fhotel"
+}
+
+variable "billing_account" {
+  description = "Пустая строка — не создавать бюджет"
+  type        = string
+  default     = ""
 }

@@ -2,9 +2,9 @@ terraform {
   required_version = ">= 1.6"
 
   required_providers {
-    yandex = {
-      source  = "yandex-cloud/yandex"
-      version = ">= 0.120"
+    google = {
+      source  = "hashicorp/google"
+      version = ">= 6.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -13,9 +13,9 @@ terraform {
   }
 }
 
-provider "yandex" {
-  service_account_key_file = var.sa_key_file # ключ sa-terraform
-  cloud_id                 = var.cloud_id
-  folder_id                = var.folder_id
-  zone                     = "ru-central1-a"
+provider "google" {
+  project               = var.project_id
+  region                = var.region
+  billing_project       = var.project_id
+  user_project_override = true # нужно для Billing Budgets API
 }

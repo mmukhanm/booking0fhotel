@@ -1,21 +1,21 @@
-output "k8s_cluster_id" {
-  value = module.k8s.cluster_id
+output "gke_cluster_name" {
+  value = module.k8s.cluster_name
 }
 
-output "k8s_endpoint" {
-  value = module.k8s.cluster_endpoint
+output "gke_cluster_location" {
+  value = module.k8s.cluster_location
 }
 
-output "registry_id" {
-  value = module.k8s.registry_id
+output "registry_url" {
+  value = module.k8s.registry_url
 }
 
-output "db_master_fqdn" {
-  value = module.db.master_fqdn
+output "db_instance_name" {
+  value = module.db.instance_name
 }
 
-output "db_replica_fqdn" {
-  value = module.db.replica_fqdn
+output "db_private_ip" {
+  value = module.db.private_ip
 }
 
 output "raw_uploads_bucket" {
@@ -30,18 +30,18 @@ output "ingress_ip" {
   value = module.ingress.ingress_ip
 }
 
-output "certificate_id" {
-  value = module.ingress.certificate_id
+output "ingress_ip_name" {
+  value = module.ingress.ingress_ip_name
 }
 
-output "lockbox_secret_id" {
-  value = yandex_lockbox_secret.app.id
+output "certificate_map_name" {
+  value = module.ingress.certificate_map_name
 }
 
-output "service_account_ids" {
-  value = module.iam.sa_ids
+output "service_account_emails" {
+  value = module.iam.emails
 }
 
-output "private_subnet_ids" {
-  value = module.vpc.private_subnet_ids
+output "github_workload_identity_provider" {
+  value = module.iam.github_workload_identity_provider
 }
