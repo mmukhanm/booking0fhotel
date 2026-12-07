@@ -1,104 +1,82 @@
-# Ключ, которым Terraform управляет бакетами
-resource "yandex_iam_service_account_static_access_key" "tf" {
-  service_account_id = var.sa_storage_admin_id
-  description        = "Terraform buckets management (${var.env})"
-}
+# Приватные бакеты: публичный доступ запрещен, клиенты работают только по Signed URL.
+# uniform_bucket_level_access = false — права управляются через ACL (требование задания).
 
-# raw-uploads: исходные файлы (фото номеров, отзывы-вложения).
-# Доступ закрыт (private ACL), загрузка/скачивание только через Presigned URL.
-resource "yandex_storage_bucket" "raw_uploads" {
-  bucket     = "hotel-${var.env}-raw-uploads-${var.bucket_suffix}"
-  folder_id  = var.folder_id
-  access_key = yandex_iam_service_account_static_access_key.tf.access_key
-  secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
-
-  anonymous_access_flags {
-    read        = false
-    list        = false
-    config_read = false
-  }
-
-  server_side_encryption_configuration {
-    rule {
-      apply_server_side_encryption_by_default {
-        sse_algorithm     = "aws:kms"
-        kms_master_key_id = yandex_kms_symmetric_key.storage.id
-      }
-    }
-  }
+# raw-uploads: исходные файлы (фото номеров)
+resource "google_storage_bucket" "raw_uploads" {
+  project                     = var.project_id
+  name                        = "${var.project_id}-${var.env}-raw-uploads"
+  location                    = var.region
+  uniform_bucket_level_access = false
+  public_access_prevention    = "enforced"
+  force_destroy               = var.env != "prod"
 
   # Старые файлы (>30 дней) переезжают в холодное хранилище
   lifecycle_rule {
-    id      = "to-cold-after-30d"
-    enabled = true
-    transition {
-      days          = 30
-      storage_class = "COLD"
+    condition {
+      age            = 30
+      matches_prefix = ["rooms/"]
+    }
+    action {
+      type          = "SetStorageClass"
+      storage_class = "COLDLINE"
     }
   }
 
   # Временные файлы удаляются через 7 дней
   lifecycle_rule {
-    id      = "delete-tmp-after-7d"
-    enabled = true
-    filter {
-      prefix = "tmp/"
+    condition {
+      age            = 7
+      matches_prefix = ["tmp/"]
     }
-    expiration {
-      days = 7
+    action {
+      type = "Delete"
     }
   }
 }
 
-# processed-data: результаты обработки (переводы отзывов, отчеты)
-resource "yandex_storage_bucket" "processed_data" {
-  bucket     = "hotel-${var.env}-processed-data-${var.bucket_suffix}"
-  folder_id  = var.folder_id
-  access_key = yandex_iam_service_account_static_access_key.tf.access_key
-  secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
-
-  anonymous_access_flags {
-    read        = false
-    list        = false
-    config_read = false
-  }
+# processed-data: результаты обработки (переводы отзывов)
+resource "google_storage_bucket" "processed_data" {
+  project                     = var.project_id
+  name                        = "${var.project_id}-${var.env}-processed-data"
+  location                    = var.region
+  uniform_bucket_level_access = false
+  public_access_prevention    = "enforced"
+  force_destroy               = var.env != "prod"
 
   versioning {
     enabled = true
   }
 
   lifecycle_rule {
-    id      = "to-cold-after-30d"
-    enabled = true
-    transition {
-      days          = 30
-      storage_class = "COLD"
+    condition {
+      age        = 30
+      with_state = "LIVE"
     }
-    noncurrent_version_expiration {
-      days = 7
+    action {
+      type          = "SetStorageClass"
+      storage_class = "COLDLINE"
+    }
+  }
+
+  lifecycle_rule {
+    condition {
+      days_since_noncurrent_time = 7
+    }
+    action {
+      type = "Delete"
     }
   }
 }
 
-resource "yandex_kms_symmetric_key" "storage" {
-  name              = "hotel-${var.env}-storage-kms"
-  folder_id         = var.folder_id
-  default_algorithm = "AES_256"
-  rotation_period   = "8760h"
+# Права только на нужный бакет
+resource "google_storage_bucket_iam_member" "booking_raw" {
+  bucket = google_storage_bucket.raw_uploads.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${var.booking_sa_email}"
 }
 
-# ACL бакетов: только владелец (private). Анонимный доступ запрещен,
-# пользователи получают файлы только по Presigned URL.
-resource "yandex_storage_bucket_grant" "raw_uploads" {
-  bucket     = yandex_storage_bucket.raw_uploads.bucket
-  access_key = yandex_iam_service_account_static_access_key.tf.access_key
-  secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
-  acl        = "private"
-}
-
-resource "yandex_storage_bucket_grant" "processed_data" {
-  bucket     = yandex_storage_bucket.processed_data.bucket
-  access_key = yandex_iam_service_account_static_access_key.tf.access_key
-  secret_key = yandex_iam_service_account_static_access_key.tf.secret_key
-  acl        = "private"
+resource "google_storage_bucket_iam_member" "functions_processed" {
+  bucket = google_storage_bucket.processed_data.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${var.functions_sa_email}"
 }

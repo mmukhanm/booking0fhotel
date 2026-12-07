@@ -1,7 +1,7 @@
 output "raw_uploads_bucket" {
-  value = yandex_storage_bucket.raw_uploads.bucket
+  value = google_storage_bucket.raw_uploads.name
 }
 
 output "processed_data_bucket" {
-  value = yandex_storage_bucket.processed_data.bucket
+  value = google_storage_bucket.processed_data.name
 }

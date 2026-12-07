@@ -1,4 +1,4 @@
-variable "folder_id" {
+variable "project_id" {
   type = string
 }
 
@@ -6,12 +6,14 @@ variable "env" {
   type = string
 }
 
-variable "bucket_suffix" {
-  description = "Уникальный суффикс (имена бакетов глобальны)"
-  type        = string
+variable "region" {
+  type = string
 }
 
-variable "sa_storage_admin_id" {
-  description = "SA, от имени которого Terraform управляет бакетами"
-  type        = string
+variable "booking_sa_email" {
+  type = string
+}
+
+variable "functions_sa_email" {
+  type = string
 }
