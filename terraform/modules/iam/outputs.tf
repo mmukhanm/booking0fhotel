@@ -1,14 +1,12 @@
-output "sa_ids" {
-  description = "ID сервисных аккаунтов по имени компонента"
-  value       = { for k, v in yandex_iam_service_account.this : k => v.id }
+output "emails" {
+  description = "Email сервисных аккаунтов по имени компонента"
+  value       = { for k, v in google_service_account.this : k => v.email }
 }
 
-output "functions_access_key" {
-  value     = yandex_iam_service_account_static_access_key.functions.access_key
-  sensitive = true
+output "ids" {
+  value = { for k, v in google_service_account.this : k => v.name }
 }
 
-output "functions_secret_key" {
-  value     = yandex_iam_service_account_static_access_key.functions.secret_key
-  sensitive = true
+output "github_workload_identity_provider" {
+  value = google_iam_workload_identity_pool_provider.github.name
 }
