@@ -1,4 +1,4 @@
-variable "folder_id" {
+variable "project_id" {
   type = string
 }
 
@@ -6,38 +6,27 @@ variable "env" {
   type = string
 }
 
+variable "region" {
+  type = string
+}
+
 variable "network_id" {
   type = string
 }
 
-variable "private_subnets" {
-  description = "zone => subnet_id; хосты БД размещаются в разных зонах"
-  type        = map(string)
-}
-
-variable "sg_db_id" {
+variable "tier" {
   type = string
-}
-
-variable "hosts_count" {
-  description = "Количество хостов (2 = Master + Replica)"
-  type        = number
-  default     = 2
-}
-
-variable "resource_preset" {
-  type    = string
-  default = "s3-c2-m8"
 }
 
 variable "disk_size" {
   type    = number
-  default = 20
+  default = 10
 }
 
-variable "pg_version" {
-  type    = string
-  default = "16"
+variable "read_replica" {
+  description = "Дополнительная read-реплика (помимо HA standby)"
+  type        = bool
+  default     = false
 }
 
 variable "db_name" {
@@ -55,7 +44,7 @@ variable "db_password" {
   sensitive = true
 }
 
-variable "backup_retain_days" {
+variable "backup_retain_count" {
   type    = number
   default = 7
 }

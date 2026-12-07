@@ -1,70 +1,81 @@
-# Managed PostgreSQL: Master + Replica в разных зонах доступности.
-# Автоматический failover выполняет сам сервис, бэкапы — ежедневно.
+# Cloud SQL for PostgreSQL в режиме REGIONAL: primary и standby в разных зонах,
+# автоматический failover без смены IP-адреса. Только приватный IP.
 
-resource "yandex_mdb_postgresql_cluster" "this" {
-  name                = "hotel-${var.env}-pg"
-  folder_id           = var.folder_id
-  environment         = var.env == "prod" ? "PRODUCTION" : "PRESTABLE"
-  network_id          = var.network_id
-  security_group_ids  = [var.sg_db_id]
+resource "random_id" "suffix" {
+  byte_length = 2
+}
+
+resource "google_sql_database_instance" "primary" {
+  project             = var.project_id
+  name                = "hotel-${var.env}-pg-${random_id.suffix.hex}"
+  region              = var.region
+  database_version    = "POSTGRES_16"
   deletion_protection = var.env == "prod"
 
-  config {
-    version = var.pg_version
+  settings {
+    edition           = "ENTERPRISE"
+    tier              = var.tier
+    availability_type = "REGIONAL"
+    disk_type         = "PD_SSD"
+    disk_size         = var.disk_size
+    disk_autoresize   = true
 
-    resources {
-      resource_preset_id = var.resource_preset
-      disk_type_id       = "network-ssd"
-      disk_size          = var.disk_size
+    ip_configuration {
+      ipv4_enabled    = false
+      private_network = var.network_id
+      ssl_mode        = "ENCRYPTED_ONLY"
     }
 
-    backup_window_start {
-      hours   = 1
-      minutes = 0
-    }
-    backup_retain_period_days = var.backup_retain_days
-
-    performance_diagnostics {
-      enabled                      = true
-      sessions_sampling_interval   = 60
-      statements_sampling_interval = 600
+    backup_configuration {
+      enabled                        = true
+      start_time                     = "01:00"
+      point_in_time_recovery_enabled = true
+      backup_retention_settings {
+        retained_backups = var.backup_retain_count
+      }
     }
 
-    access {
-      data_lens     = false
-      web_sql       = false
-      serverless    = true # доступ из Cloud Functions
-      data_transfer = false
+    maintenance_window {
+      day  = 7
+      hour = 3
     }
-  }
 
-  dynamic "host" {
-    for_each = slice(keys(var.private_subnets), 0, var.hosts_count)
-    content {
-      zone             = host.value
-      subnet_id        = var.private_subnets[host.value]
-      assign_public_ip = false
+    insights_config {
+      query_insights_enabled = true
     }
-  }
-
-  maintenance_window {
-    type = "WEEKLY"
-    day  = "SUN"
-    hour = 3
   }
 }
 
-resource "yandex_mdb_postgresql_user" "app" {
-  cluster_id = yandex_mdb_postgresql_cluster.this.id
-  name       = var.db_user
-  password   = var.db_password
-  conn_limit = 50
+resource "google_sql_database_instance" "replica" {
+  count                = var.read_replica ? 1 : 0
+  project              = var.project_id
+  name                 = "${google_sql_database_instance.primary.name}-replica"
+  region               = var.region
+  database_version     = "POSTGRES_16"
+  master_instance_name = google_sql_database_instance.primary.name
+  deletion_protection  = false
+
+  settings {
+    edition = "ENTERPRISE"
+    tier    = var.tier
+
+    ip_configuration {
+      ipv4_enabled    = false
+      private_network = var.network_id
+      ssl_mode        = "ENCRYPTED_ONLY"
+    }
+  }
 }
 
-resource "yandex_mdb_postgresql_database" "app" {
-  cluster_id = yandex_mdb_postgresql_cluster.this.id
-  name       = var.db_name
-  owner      = yandex_mdb_postgresql_user.app.name
-  lc_collate = "en_US.UTF-8"
-  lc_type    = "en_US.UTF-8"
+resource "google_sql_database" "app" {
+  project  = var.project_id
+  name     = var.db_name
+  instance = google_sql_database_instance.primary.name
+}
+
+resource "google_sql_user" "app" {
+  project  = var.project_id
+  name     = var.db_user
+  instance = google_sql_database_instance.primary.name
+  password = var.db_password
 }

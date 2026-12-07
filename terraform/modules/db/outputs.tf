@@ -1,20 +1,20 @@
-output "cluster_id" {
-  value = yandex_mdb_postgresql_cluster.this.id
+output "instance_name" {
+  value = google_sql_database_instance.primary.name
 }
 
-# Специальный FQDN, всегда указывающий на текущий мастер (важно для failover)
-output "master_fqdn" {
-  value = "c-${yandex_mdb_postgresql_cluster.this.id}.rw.mdb.yandexcloud.net"
+output "private_ip" {
+  description = "Адрес сохраняется после failover"
+  value       = google_sql_database_instance.primary.private_ip_address
 }
 
-output "replica_fqdn" {
-  value = "c-${yandex_mdb_postgresql_cluster.this.id}.ro.mdb.yandexcloud.net"
+output "replica_ip" {
+  value = var.read_replica ? google_sql_database_instance.replica[0].private_ip_address : null
 }
 
 output "db_name" {
-  value = yandex_mdb_postgresql_database.app.name
+  value = google_sql_database.app.name
 }
 
 output "db_user" {
-  value = yandex_mdb_postgresql_user.app.name
+  value = google_sql_user.app.name
 }
